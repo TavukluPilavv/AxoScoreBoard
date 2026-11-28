@@ -325,7 +325,9 @@ public final class Main extends JavaPlugin implements Listener {
                     if (trapInstance != null) {
                         hasActiveTag: { hasActiveTrap = true; }
 
-                        trapName = readTrapValue(trapInstance, "getName", "getTrapName", "getDisplayName", "getTitle");\n\n                        String[] ownerMethods = {"getOwnerName", "getOwner", "getOwnerString"};
+                        trapName = readTrapValue(trapInstance, "getName", "getTrapName", "getDisplayName", "getTitle");
+
+                        String[] ownerMethods = {"getOwnerName", "getOwner", "getOwnerString"};
                         for (String om : ownerMethods) {
                             try {
                                 Method m = trapInstance.getClass().getMethod(om);
@@ -389,7 +391,9 @@ public final class Main extends JavaPlugin implements Listener {
 
             String[] newLines = lineList.toArray(new String[0]);
 
-            renderLines(board, objective, newLines);\n\n            lastLines.put(player.getUniqueId(), newLines);
+            renderLines(board, objective, newLines);
+
+            lastLines.put(player.getUniqueId(), newLines);
         }
     }
 }
