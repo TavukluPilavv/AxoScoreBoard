@@ -115,30 +115,37 @@ public final class Main extends JavaPlugin implements Listener {
     }
 
     private String[] splitLine(String line) {
-        // Legacy scoreboard clients limit prefix, entry and suffix to 16 chars each.
+        // Split long lines across legacy scoreboard prefix, entry and suffix fields.
         String safe = line == null ? "" : line;
         if (safe.length() > 48) safe = safe.substring(0, 48);
         int first = Math.min(16, safe.length());
-        if (first > 0 && safe.charAt(first - 1) == '\u00a7') first--;
+        if (first > 0 && safe.charAt(first - 1) == '\\u00a7') first--;
         int secondEnd = Math.min(first + 16, safe.length());
-        if (secondEnd > first && safe.charAt(secondEnd - 1) == '\u00a7') secondEnd--;
-        return new String[]{safe.substring(0, first), safe.substring(first, secondEnd), safe.substring(secondEnd)};
+        if (secondEnd > first && safe.charAt(secondEnd - 1) == '\\u00a7') secondEnd--;
+        int thirdEnd = Math.min(secondEnd + 16, safe.length());
+        if (thirdEnd > secondEnd && safe.charAt(thirdEnd - 1) == '\\u00a7') thirdEnd--;
+        return new String[]{safe.substring(0, first), safe.substring(first, secondEnd), safe.substring(secondEnd, thirdEnd)};
     }
 
     private void renderLines(Scoreboard board, Objective objective, String[] lines) {
-        for (String entry : board.getEntries()) board.resetScores(entry);
-        for (Team team : new java.util.ArrayList<>(board.getTeams())) {
-            if (team.getName().startsWith("axoLine")) team.unregister();
+        for (String oldEntry : board.getEntries()) board.resetScores(oldEntry);
+        for (Team oldTeam : new java.util.ArrayList<>(board.getTeams())) {
+            if (oldTeam.getName().startsWith("axoLine")) oldTeam.unregister();
         }
+        java.util.Set<String> usedEntries = new java.util.HashSet<>();
         for (int i = 0; i < lines.length; i++) {
             String[] parts = splitLine(lines[i]);
             String entry = parts[1].isEmpty() ? " " : parts[1];
-            String uniqueEntry = entry + ChatColor.values()[i % ChatColor.values().length];
+            if (!usedEntries.add(entry)) {
+                // Repeated blank/separator rows need a unique invisible entry.
+                entry = ChatColor.values()[i % ChatColor.values().length].toString();
+                usedEntries.add(entry);
+            }
             Team team = board.registerNewTeam("axoLine" + i);
             team.setPrefix(parts[0]);
             team.setSuffix(parts[2]);
-            team.addEntry(uniqueEntry);
-            objective.getScore(uniqueEntry).setScore(lines.length - i);
+            team.addEntry(entry);
+            objective.getScore(entry).setScore(lines.length - i);
         }
     }
 
