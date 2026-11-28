@@ -231,7 +231,7 @@ public final class Main extends JavaPlugin implements Listener {
 
     public void updateScoreboards() {
         animationFrame++;
-        Plugin trapPlugin = Bukkit.getPluginManager().getPlugin("TrapPlugin");
+        Plugin trapPlugin = Bukkit.getPluginManager().getPlugin("AxoTrap");
         Plugin luckPermsPlugin = Bukkit.getPluginManager().getPlugin("LuckPerms");
 
         String[] titles = {
@@ -301,103 +301,36 @@ public final class Main extends JavaPlugin implements Listener {
             String trapId = "-";
             boolean hasActiveTrap = false;
 
-            if (trapPlugin != null && trapPlugin.isEnabled()) {
+            if (trapPlugin instanceof JavaPlugin && trapPlugin.isEnabled()) {
                 try {
-                    Object trapInstance = null;
-
-                    // 1. Oyuncunun bulunduğu chunk veya lokasyon üzerindeki trapi bul
+                    // AxoTrap stores trap data in its own config.yml.
+                    // Key format: worldName;chunkX;chunkZ. Child L-trap chunks
+                    // point to the main chunk through the "parent" value.
+                    FileConfiguration trapConfig = ((JavaPlugin) trapPlugin).getConfig();
                     Location loc = player.getLocation();
-                    Chunk chunk = loc.getChunk();
-                    String[] locMethodNames = {"getTrapByLocation", "getTrapAt", "getTrapByChunk", "getTrap"};
-                    for (String mName : locMethodNames) {
-                        try {
-                            Method m = trapPlugin.getClass().getMethod(mName, Location.class);
-                            trapInstance = m.invoke(trapPlugin, loc);
-                            if (trapInstance != null) break;
-                        } catch (Exception e1) {
-                            try {
-                                Method m = trapPlugin.getClass().getMethod(mName, Chunk.class);
-                                trapInstance = m.invoke(trapPlugin, chunk);
-                                if (trapInstance != null) break;
-                            } catch (Exception ignored) {}
-                        }
+                    String chunkKey = loc.getWorld().getName() + ";" 
+                            + loc.getChunk().getX() + ";" + loc.getChunk().getZ();
+                    String trapKey = chunkKey;
+
+                    String parentKey = trapConfig.getString("traps." + chunkKey + ".parent");
+                    if (parentKey != null && !parentKey.isEmpty()) {
+                        trapKey = parentKey;
                     }
 
-                    // 2. Bulunmadıysa kayıtlı tüm trapleri tarayarak sahip veya üye olduğu trapi yakala
-                    if (trapInstance == null) {
-                        String[] listMethodNames = {"getTraps", "getAllTraps", "getRegisteredTrabs", "getPluginTraps"};
-                        for (String mName : listMethodNames) {
-                            try {
-                                Method m = trapPlugin.getClass().getMethod(mName);
-                                Object result = m.invoke(trapPlugin);
-                                if (result instanceof Collection) {
-                                    for (Object t : (Collection<?>) result) {
-                                        try {
-                                            Method ownerM = t.getClass().getMethod("getOwner");
-                                            Object ownerObj = ownerM.invoke(t);
-                                            if (ownerObj != null && (ownerObj.toString().equalsIgnoreCase(player.getName()) || ownerObj.equals(player.getUniqueId()))) {
-                                                trapInstance = t;
-                                                break;
-                                            }
-                                        } catch (Exception ignored) {}
+                    String path = "traps." + trapKey;
+                    if (trapConfig.contains(path)) {
+                        hasActiveTrap = true;
+                        trapName = trapConfig.getString(path + ".name", "Trap");
+                        trapHealth = String.valueOf(trapConfig.getInt(path + ".health", 0));
+                        trapId = String.valueOf(trapConfig.getInt(path + ".id", 0));
 
-                                        try {
-                                            Method membersM = t.getClass().getMethod("getMembers");
-                                            Object membersObj = membersM.invoke(t);
-                                            if (membersObj instanceof Collection && ((Collection<?>) membersObj).contains(player.getName())) {
-                                                trapInstance = t;
-                                                break;
-                                            }
-                                        } catch (Exception ignored) {}
-                                    }
-                                }
-                                if (trapInstance != null) break;
-                            } catch (Exception ignored) {}
-                        }
+                        String ownerUuid = trapConfig.getString(path + ".owner", "NONE");
+                        trapOwner = trapConfig.getString(path + ".owner-name",
+                                "NONE".equalsIgnoreCase(ownerUuid) ? "yok" : ownerUuid);
                     }
-
-                    if (trapInstance != null) {
-                        hasActiveTag: { hasActiveTrap = true; }
-
-                        trapName = readTrapValue(trapInstance, "getName", "getTrapName", "getDisplayName", "getTitle");
-
-                        String[] ownerMethods = {"getOwnerName", "getOwner", "getOwnerString"};
-                        for (String om : ownerMethods) {
-                            try {
-                                Method m = trapInstance.getClass().getMethod(om);
-                                Object val = m.invoke(trapInstance);
-                                if (val != null) {
-                                    trapOwner = val.toString();
-                                    break;
-                                }
-                            } catch (Exception ignored) {}
-                        }
-
-                        String[] healthMethods = {"getHealth", "getCurrentHealth", "getHp", "getMaxHealth"};
-                        for (String hm : healthMethods) {
-                            try {
-                                Method m = trapInstance.getClass().getMethod(hm);
-                                Object val = m.invoke(trapInstance);
-                                if (val != null) {
-                                    trapHealth = val.toString();
-                                    break;
-                                }
-                            } catch (Exception ignored) {}
-                        }
-
-                        String[] idMethods = {"getId", "getTrapId", "getNumber", "getIdentifier"};
-                        for (String im : idMethods) {
-                            try {
-                                Method m = trapInstance.getClass().getMethod(im);
-                                Object val = m.invoke(trapInstance);
-                                if (val != null) {
-                                    trapId = val.toString();
-                                    break;
-                                }
-                            } catch (Exception ignored) {}
-                        }
-                    }
-                } catch (Exception ignored) {}
+                } catch (Exception ex) {
+                    getLogger().fine("AxoTrap verileri okunamadi: " + ex.getMessage());
+                }
             }
 
             // Satırları dinamik oluşturma (Trap alanındaysa gösterir, çıkınca gizler)
