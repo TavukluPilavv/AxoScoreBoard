@@ -114,33 +114,67 @@ public final class Main extends JavaPlugin implements Listener {
         return "-";
     }
 
+    private int safeSplitIndex(String value, int requested) {
+        int cut = Math.min(requested, value.length());
+        // Never split a legacy formatting pair.
+        if (cut > 0 && value.charAt(cut - 1) == '§') cut--;
+
+        // Keep a complete 1.16+ hex color sequence (§x§R§R§G§G§B§B) together.
+        int searchFrom = Math.max(0, cut - 14);
+        for (int i = searchFrom; i < cut; i++) {
+            if (value.charAt(i) == '§' && i + 1 < value.length()
+                    && (value.charAt(i + 1) == 'x' || value.charAt(i + 1) == 'X')) {
+                int hexEnd = Math.min(i + 14, value.length());
+                if (cut > i && cut < hexEnd) {
+                    cut = i;
+                }
+                break;
+            }
+        }
+        return Math.max(0, cut);
+    }
+
     private String[] splitLine(String line) {
-        // Split long lines across legacy scoreboard prefix, entry and suffix fields.
+        // Paper 1.21 scoreboard team prefix/suffix support longer text than the
+        // old 16-character limit. Keep each part below the protocol-safe limit.
         String safe = line == null ? "" : line;
-        if (safe.length() > 48) safe = safe.substring(0, 48);
-        int first = Math.min(16, safe.length());
-        if (first > 0 && safe.charAt(first - 1) == '\\u00a7') first--;
-        int secondEnd = Math.min(first + 16, safe.length());
-        if (secondEnd > first && safe.charAt(secondEnd - 1) == '\\u00a7') secondEnd--;
-        int thirdEnd = Math.min(secondEnd + 16, safe.length());
-        if (thirdEnd > secondEnd && safe.charAt(thirdEnd - 1) == '\\u00a7') thirdEnd--;
-        return new String[]{safe.substring(0, first), safe.substring(first, secondEnd), safe.substring(secondEnd, thirdEnd)};
+        if (safe.length() > 128) safe = safe.substring(0, safeSplitIndex(safe, 128));
+
+        int firstEnd = safeSplitIndex(safe, 64);
+        String prefix = safe.substring(0, firstEnd);
+        String remainder = safe.substring(firstEnd);
+
+        int secondEnd = safeSplitIndex(remainder, 64);
+        String suffix = remainder.substring(0, secondEnd);
+
+        if (!suffix.isEmpty()) {
+            String colors = ChatColor.getLastColors(prefix);
+            if (!colors.isEmpty()) suffix = colors + suffix;
+            if (suffix.length() > 64) suffix = suffix.substring(0, safeSplitIndex(suffix, 64));
+        }
+        return new String[]{prefix, "", suffix};
     }
 
     private void renderLines(Scoreboard board, Objective objective, String[] lines) {
-        for (String oldEntry : board.getEntries()) board.resetScores(oldEntry);
-        for (Team oldTeam : new java.util.ArrayList<>(board.getTeams())) {
-            if (oldTeam.getName().startsWith("axoLine")) oldTeam.unregister();
+        for (String oldEntry : board.getEntries()) {
+            board.resetScores(oldEntry);
         }
-        java.util.Set<String> usedEntries = new java.util.HashSet<>();
+        for (Team oldTeam : new java.util.ArrayList<>(board.getTeams())) {
+            if (oldTeam.getName().startsWith("axoLine")) {
+                oldTeam.unregister();
+            }
+        }
+
+        ChatColor[] uniqueCodes = ChatColor.values();
+        if (lines.length > uniqueCodes.length) {
+            getLogger().warning("Scoreboard satir sayisi benzersiz satir kapasitesini asti: " + lines.length);
+        }
+
         for (int i = 0; i < lines.length; i++) {
             String[] parts = splitLine(lines[i]);
-            String entry = parts[1].isEmpty() ? " " : parts[1];
-            if (!usedEntries.add(entry)) {
-                // Repeated blank/separator rows need a unique invisible entry.
-                entry = ChatColor.values()[i % ChatColor.values().length].toString();
-                usedEntries.add(entry);
-            }
+            // A color control code is an invisible, unique scoreboard entry.
+            String entry = uniqueCodes[i % uniqueCodes.length].toString();
+
             Team team = board.registerNewTeam("axoLine" + i);
             team.setPrefix(parts[0]);
             team.setSuffix(parts[2]);
