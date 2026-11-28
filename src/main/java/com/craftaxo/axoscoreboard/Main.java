@@ -262,6 +262,7 @@ public final class Main extends JavaPlugin implements Listener {
 
             // Trap Değişkenleri
             String trapOwner = "yok";
+            String trapName = "-";
             String trapHealth = "-";
             String trapId = "-";
             boolean hasActiveTrap = false;
