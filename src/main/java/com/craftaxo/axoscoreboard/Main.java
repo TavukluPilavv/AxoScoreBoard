@@ -89,6 +89,59 @@ public final class Main extends JavaPlugin implements Listener {
         }
     }
 
+    private String formatMoney(double amount) {
+        if (!Double.isFinite(amount) || amount < 0) return "0";
+        String[] suffixes = {"", "k", "m", "b", "t", "qa", "qi"};
+        int tier = 0;
+        double value = amount;
+        while (value >= 1000.0 && tier < suffixes.length - 1) { value /= 1000.0; tier++; }
+        if (tier == 0) return String.format(java.util.Locale.US, "%.0f", value);
+        double rounded = Math.round(value * 10.0) / 10.0;
+        if (rounded >= 1000.0 && tier < suffixes.length - 1) { rounded /= 1000.0; tier++; }
+        String number = rounded == Math.floor(rounded)
+                ? String.format(java.util.Locale.US, "%.0f", rounded)
+                : String.format(java.util.Locale.US, "%.1f", rounded);
+        return number + suffixes[tier];
+    }
+
+    private String readTrapValue(Object trap, String... methodNames) {
+        for (String methodName : methodNames) {
+            try {
+                Object value = trap.getClass().getMethod(methodName).invoke(trap);
+                if (value != null) return value.toString();
+            } catch (Exception ignored) {}
+        }
+        return "-";
+    }
+
+    private String[] splitLine(String line) {
+        // Legacy scoreboard clients limit prefix, entry and suffix to 16 chars each.
+        String safe = line == null ? "" : line;
+        if (safe.length() > 48) safe = safe.substring(0, 48);
+        int first = Math.min(16, safe.length());
+        if (first > 0 && safe.charAt(first - 1) == '\u00a7') first--;
+        int secondEnd = Math.min(first + 16, safe.length());
+        if (secondEnd > first && safe.charAt(secondEnd - 1) == '\u00a7') secondEnd--;
+        return new String[]{safe.substring(0, first), safe.substring(first, secondEnd), safe.substring(secondEnd)};
+    }
+
+    private void renderLines(Scoreboard board, Objective objective, String[] lines) {
+        for (String entry : board.getEntries()) board.resetScores(entry);
+        for (Team team : new java.util.ArrayList<>(board.getTeams())) {
+            if (team.getName().startsWith("axoLine")) team.unregister();
+        }
+        for (int i = 0; i < lines.length; i++) {
+            String[] parts = splitLine(lines[i]);
+            String entry = parts[1].isEmpty() ? " " : parts[1];
+            String uniqueEntry = entry + ChatColor.values()[i % ChatColor.values().length];
+            Team team = board.registerNewTeam("axoLine" + i);
+            team.setPrefix(parts[0]);
+            team.setSuffix(parts[2]);
+            team.addEntry(uniqueEntry);
+            objective.getScore(uniqueEntry).setScore(lines.length - i);
+        }
+    }
+
     private int getKills(Player player) {
         return statsConfig.getInt("stats." + player.getUniqueId() + ".kills", 0);
     }
@@ -171,7 +224,7 @@ public final class Main extends JavaPlugin implements Listener {
             if (economy != null) {
                 try {
                     double balance = economy.getBalance(player);
-                    moneyStr = String.format("%.0f", balance);
+                    moneyStr = formatMoney(balance);
                 } catch (Exception ignored) {}
             }
 
@@ -264,7 +317,7 @@ public final class Main extends JavaPlugin implements Listener {
                     if (trapInstance != null) {
                         hasActiveTag: { hasActiveTrap = true; }
 
-                        String[] ownerMethods = {"getOwnerName", "getOwner", "getOwnerString"};
+                        trapName = readTrapValue(trapInstance, "getName", "getTrapName", "getDisplayName", "getTitle");\n\n                        String[] ownerMethods = {"getOwnerName", "getOwner", "getOwnerString"};
                         for (String om : ownerMethods) {
                             try {
                                 Method m = trapInstance.getClass().getMethod(om);
@@ -314,7 +367,7 @@ public final class Main extends JavaPlugin implements Listener {
             
             if (hasActiveTrap) {
                 lineList.add(ChatColor.WHITE + " ");
-                lineList.add(ChatColor.WHITE + "❤ ᴛʀᴀᴘ ᴄᴀɴı: " + ChatColor.BLUE + trapHealth);
+                lineList.add(ChatColor.WHITE + "⚑ ᴛʀᴀᴘ ᴀᴅı: " + ChatColor.BLUE + trapName);\n                lineList.add(ChatColor.WHITE + "❤ ᴛʀᴀᴘ ᴄᴀɴı: " + ChatColor.BLUE + trapHealth);
                 lineList.add(ChatColor.WHITE + "🆔 ᴛʀᴀᴘ ıᴅ: " + ChatColor.BLUE + trapId);
                 lineList.add(ChatColor.WHITE + "👑 ᴛʀᴀᴘ ꜱᴀʜɪʙɪ: " + ChatColor.BLUE + trapOwner);
             }
@@ -327,24 +380,7 @@ public final class Main extends JavaPlugin implements Listener {
 
             String[] newLines = lineList.toArray(new String[0]);
 
-            for (String entry : board.getEntries()) {
-                board.resetScores(entry);
-            }
-
-            for (int i = 0; i < newLines.length; i++) {
-                int scoreVal = newLines.length - i;
-                String lineText = newLines[i];
-                
-                for (String existingEntry : board.getEntries()) {
-                    if (existingEntry.equals(lineText)) {
-                        lineText += ChatColor.values()[i % ChatColor.values().length] + "" + ChatColor.RESET;
-                    }
-                }
-
-                objective.getScore(lineText).setScore(scoreVal);
-            }
-
-            lastLines.put(player.getUniqueId(), newLines);
+            renderLines(board, objective, newLines);\n\n            lastLines.put(player.getUniqueId(), newLines);
         }
     }
 }
