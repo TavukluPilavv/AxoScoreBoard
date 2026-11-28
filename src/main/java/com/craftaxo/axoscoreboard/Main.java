@@ -374,7 +374,8 @@ public final class Main extends JavaPlugin implements Listener {
             
             if (hasActiveTrap) {
                 lineList.add(ChatColor.WHITE + " ");
-                lineList.add(ChatColor.WHITE + "⚑ ᴛʀᴀᴘ ᴀᴅı: " + ChatColor.BLUE + trapName);\n                lineList.add(ChatColor.WHITE + "❤ ᴛʀᴀᴘ ᴄᴀɴı: " + ChatColor.BLUE + trapHealth);
+                lineList.add(ChatColor.WHITE + "⚑ ᴛʀᴀᴘ ᴀᴅı: " + ChatColor.BLUE + trapName);
+                lineList.add(ChatColor.WHITE + "❤ ᴛʀᴀᴘ ᴄᴀɴı: " + ChatColor.BLUE + trapHealth);
                 lineList.add(ChatColor.WHITE + "🆔 ᴛʀᴀᴘ ıᴅ: " + ChatColor.BLUE + trapId);
                 lineList.add(ChatColor.WHITE + "👑 ᴛʀᴀᴘ ꜱᴀʜɪʙɪ: " + ChatColor.BLUE + trapOwner);
             }
