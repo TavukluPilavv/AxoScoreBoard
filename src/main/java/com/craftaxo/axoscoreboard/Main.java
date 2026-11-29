@@ -5,6 +5,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Chunk;
 import org.bukkit.Location;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -24,24 +27,26 @@ import java.lang.reflect.Method;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.Collection;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.UUID;
+import java.util.*;
 
-public final class Main extends JavaPlugin implements Listener {
+public final class Main extends JavaPlugin implements Listener, CommandExecutor {
 
     private File statsFile;
     private FileConfiguration statsConfig;
     private static Economy economy = null;
     
     private final Map<UUID, String[]> lastLines = new HashMap<>();
+    private final Set<UUID> disabledScoreboards = new HashSet<>();
     private int animationFrame = 0;
 
     @Override
     public void onEnable() {
         createStatsFile();
         getServer().getPluginManager().registerEvents(this, this);
+
+        if (getCommand("axoscoreboard") != null) {
+            getCommand("axoscoreboard").setExecutor(this);
+        }
 
         if (!setupEconomy()) {
             getLogger().info("Vault ekonomisi bulunamadi, para kismi devre disi kalacak!");
@@ -54,6 +59,25 @@ public final class Main extends JavaPlugin implements Listener {
     @Override
     public void onDisable() {
         getLogger().info("AxoScoreboard devredisi birakildi.");
+    }
+
+    @Override
+    public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (sender instanceof Player) {
+            Player player = (Player) sender;
+            UUID uuid = player.getUniqueId();
+            if (disabledScoreboards.contains(uuid)) {
+                disabledScoreboards.remove(uuid);
+                setupScoreboard(player);
+                player.sendMessage(ChatColor.GREEN + "Scoreboard açıldı!");
+            } else {
+                disabledScoreboards.add(uuid);
+                player.setScoreboard(Bukkit.getScoreboardManager().getNewScoreboard());
+                player.sendMessage(ChatColor.RED + "Scoreboard kapatıldı!");
+            }
+            return true;
+        }
+        return false;
     }
 
     private boolean setupEconomy() {
@@ -142,9 +166,6 @@ public final class Main extends JavaPlugin implements Listener {
     }
 
     private void renderLines(Scoreboard board, Objective objective, String[] lines) {
-        for (String oldEntry : board.getEntries()) {
-            board.resetScores(oldEntry);
-        }
         for (Team oldTeam : new java.util.ArrayList<>(board.getTeams())) {
             if (oldTeam.getName().startsWith("axoLine")) {
                 oldTeam.unregister();
@@ -163,8 +184,30 @@ public final class Main extends JavaPlugin implements Listener {
             Team team = board.registerNewTeam("axoLine" + i);
             team.setPrefix(parts[0]);
             team.setSuffix(parts[2]);
-            team.addEntry(entry);
-            objective.getScore(entry).setScore(lines.length - i);
+            
+            if (!team.hasEntry(entry)) {
+                team.addEntry(entry);
+            }
+            
+            Score score = objective.getScore(entry);
+            int targetScore = lines.length - i;
+            if (score.getScore() != targetScore) {
+                score.setScore(targetScore);
+            }
+        }
+
+        // Artık kullanılmayan eski entry'leri temizle
+        for (String oldEntry : board.getEntries()) {
+            boolean active = false;
+            for (int i = 0; i < uniqueCodes.length && i < lines.length; i++) {
+                if (uniqueCodes[i % uniqueCodes.length].toString().equals(oldEntry)) {
+                    active = true;
+                    break;
+                }
+            }
+            if (!active) {
+                board.resetScores(oldEntry);
+            }
         }
     }
 
@@ -205,6 +248,7 @@ public final class Main extends JavaPlugin implements Listener {
     }
 
     public void setupScoreboard(Player player) {
+        if (disabledScoreboards.contains(player.getUniqueId())) return;
         ScoreboardManager sm = Bukkit.getScoreboardManager();
         if (sm == null) return;
 
@@ -235,6 +279,9 @@ public final class Main extends JavaPlugin implements Listener {
         int onlinePlayers = Bukkit.getOnlinePlayers().size();
 
         for (Player player : Bukkit.getOnlinePlayers()) {
+            UUID uuid = player.getUniqueId();
+            if (disabledScoreboards.contains(uuid)) continue;
+
             Scoreboard board = player.getScoreboard();
             if (board == null || board.getObjective("axoScore") == null) {
                 setupScoreboard(player);
@@ -264,7 +311,7 @@ public final class Main extends JavaPlugin implements Listener {
                     Method getUserManagerMethod = lpProvider.getClass().getMethod("getUserManager");
                     Object userManager = getUserManagerMethod.invoke(lpProvider);
                     Method getUserMethod = userManager.getClass().getMethod("getUser", java.util.UUID.class);
-                    Object user = getUserMethod.invoke(userManager, player.getUniqueId());
+                    Object user = getUserMethod.invoke(userManager, uuid);
 
                     if (user != null) {
                         Method getCachedDataMethod = user.getClass().getMethod("getCachedData");
@@ -275,7 +322,7 @@ public final class Main extends JavaPlugin implements Listener {
                         Object prefixObj = getPrefixMethod.invoke(metaData);
 
                         String prefix = (prefixObj != null) ? ChatColor.translateAlternateColorCodes('&', prefixObj.toString()) : "";
-                        coloredNameAndTag = prefix + " " + player.getName();
+                        coloredNameAndTag = prefix + " " + ChatColor.RESET + player.getName();
                     }
                 } catch (Exception ignored) {}
             } else {
@@ -310,34 +357,11 @@ public final class Main extends JavaPlugin implements Listener {
                         String ownerUuid = trapConfig.getString(path + ".owner", "NONE");
                         trapOwner = trapConfig.getString(path + ".owner-name",
                                 "NONE".equalsIgnoreCase(ownerUuid) ? "yok" : ownerUuid);
-                    } else {
-                        // Eğer config üzerinden bulunamazsa alternatif metodlar taranır
-                        String[] listMethodNames = {"getTraps", "getAllTraps", "getRegisteredTrabs", "getPluginTraps"};
-                        for (String mName : listMethodNames) {
-                            try {
-                                Method m = trapPlugin.getClass().getMethod(mName);
-                                Object result = m.invoke(trapPlugin);
-                                if (result instanceof Collection) {
-                                    for (Object t : (Collection<?>) result) {
-                                        try {
-                                            Method ownerM = t.getClass().getMethod("getOwner");
-                                            Object ownerObj = ownerM.invoke(t);
-                                            if (ownerObj != null && (ownerObj.toString().equalsIgnoreCase(player.getName()) || ownerObj.equals(player.getUniqueId()))) {
-                                                trapName = "Trap";
-                                                break;
-                                            }
-                                        } catch (Exception ignored) {}
-                                    }
-                                }
-                            } catch (Exception ignored) {}
-                        }
                     }
-                } catch (Exception ex) {
-                    // Yansıma veya config okuma hatası yutulur
-                }
+                } catch (Exception ignored) {}
             }
 
-            // İstediğin yazı stilleri, simgeler ve renk kodları korundu
+            // İstediğin yazı stilleri, simgeler ve düzen korunmuştur
             java.util.List<String> lineList = new java.util.ArrayList<>();
             lineList.add(ChatColor.GRAY + dateStr);
             lineList.add(ChatColor.WHITE + "");
@@ -355,13 +379,13 @@ public final class Main extends JavaPlugin implements Listener {
             lineList.add("§a🖥 ꜱᴜɴᴜᴄᴜ: " + ChatColor.GREEN + "trappvp");
             lineList.add("§9👥 Çᴇᴠʀɪᴍ ɪçɪ: " + ChatColor.WHITE + onlinePlayers);
             lineList.add(ChatColor.WHITE + "   ");
-            lineList.add("§gᴀxᴏᴄʀᴀꜰᴛ.ᴍᴄꜱʜ.ɪᴏ");
+            lineList.add("§eᴀxᴏᴄʀᴀꜰᴛ.ᴍᴄꜱʜ.ɪᴏ");
 
             String[] newLines = lineList.toArray(new String[0]);
 
             renderLines(board, objective, newLines);
 
-            lastLines.put(player.getUniqueId(), newLines);
+            lastLines.put(uuid, newLines);
         }
     }
 }
