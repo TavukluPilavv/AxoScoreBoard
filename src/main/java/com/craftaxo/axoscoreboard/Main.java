@@ -104,22 +104,10 @@ public final class Main extends JavaPlugin implements Listener {
         return number + suffixes[tier];
     }
 
-    private String readTrapValue(Object trap, String... methodNames) {
-        for (String methodName : methodNames) {
-            try {
-                Object value = trap.getClass().getMethod(methodName).invoke(trap);
-                if (value != null) return value.toString();
-            } catch (Exception ignored) {}
-        }
-        return "-";
-    }
-
     private int safeSplitIndex(String value, int requested) {
         int cut = Math.min(requested, value.length());
-        // Never split a legacy formatting pair.
         if (cut > 0 && value.charAt(cut - 1) == '§') cut--;
 
-        // Keep a complete 1.16+ hex color sequence (§x§R§R§G§G§B§B) together.
         int searchFrom = Math.max(0, cut - 14);
         for (int i = searchFrom; i < cut; i++) {
             if (value.charAt(i) == '§' && i + 1 < value.length()
@@ -135,8 +123,6 @@ public final class Main extends JavaPlugin implements Listener {
     }
 
     private String[] splitLine(String line) {
-        // Paper 1.21 scoreboard team prefix/suffix support longer text than the
-        // old 16-character limit. Keep each part below the protocol-safe limit.
         String safe = line == null ? "" : line;
         if (safe.length() > 128) safe = safe.substring(0, safeSplitIndex(safe, 128));
 
@@ -167,12 +153,11 @@ public final class Main extends JavaPlugin implements Listener {
 
         ChatColor[] uniqueCodes = ChatColor.values();
         if (lines.length > uniqueCodes.length) {
-            getLogger().warning("Scoreboard satir sayisi benzersiz satir kapasitesini asti: " + lines.length);
+            getLogger().warning("Scoreboard satir sayisi kapasiteyi asti: " + lines.length);
         }
 
         for (int i = 0; i < lines.length; i++) {
             String[] parts = splitLine(lines[i]);
-            // A color control code is an invisible, unique scoreboard entry.
             String entry = uniqueCodes[i % uniqueCodes.length].toString();
 
             Team team = board.registerNewTeam("axoLine" + i);
@@ -232,6 +217,9 @@ public final class Main extends JavaPlugin implements Listener {
     public void updateScoreboards() {
         animationFrame++;
         Plugin trapPlugin = Bukkit.getPluginManager().getPlugin("AxoTrap");
+        if (trapPlugin == null) {
+            trapPlugin = Bukkit.getPluginManager().getPlugin("TrapPlugin");
+        }
         Plugin luckPermsPlugin = Bukkit.getPluginManager().getPlugin("LuckPerms");
 
         String[] titles = {
@@ -294,18 +282,14 @@ public final class Main extends JavaPlugin implements Listener {
                 coloredNameAndTag = ChatColor.GREEN + player.getName();
             }
 
-            // Trap Değişkenleri
+            // Trap Bilgileri
             String trapOwner = "yok";
             String trapName = "-";
             String trapHealth = "-";
             String trapId = "-";
-            boolean hasActiveTrap = false;
 
             if (trapPlugin instanceof JavaPlugin && trapPlugin.isEnabled()) {
                 try {
-                    // AxoTrap stores trap data in its own config.yml.
-                    // Key format: worldName;chunkX;chunkZ. Child L-trap chunks
-                    // point to the main chunk through the "parent" value.
                     FileConfiguration trapConfig = ((JavaPlugin) trapPlugin).getConfig();
                     Location loc = player.getLocation();
                     String chunkKey = loc.getWorld().getName() + ";" 
@@ -319,7 +303,6 @@ public final class Main extends JavaPlugin implements Listener {
 
                     String path = "traps." + trapKey;
                     if (trapConfig.contains(path)) {
-                        hasActiveTrap = true;
                         trapName = trapConfig.getString(path + ".name", "Trap");
                         trapHealth = String.valueOf(trapConfig.getInt(path + ".health", 0));
                         trapId = String.valueOf(trapConfig.getInt(path + ".id", 0));
@@ -327,34 +310,52 @@ public final class Main extends JavaPlugin implements Listener {
                         String ownerUuid = trapConfig.getString(path + ".owner", "NONE");
                         trapOwner = trapConfig.getString(path + ".owner-name",
                                 "NONE".equalsIgnoreCase(ownerUuid) ? "yok" : ownerUuid);
+                    } else {
+                        // Eğer config üzerinden bulunamazsa alternatif metodlar taranır
+                        String[] listMethodNames = {"getTraps", "getAllTraps", "getRegisteredTrabs", "getPluginTraps"};
+                        for (String mName : listMethodNames) {
+                            try {
+                                Method m = trapPlugin.getClass().getMethod(mName);
+                                Object result = m.invoke(trapPlugin);
+                                if (result instanceof Collection) {
+                                    for (Object t : (Collection<?>) result) {
+                                        try {
+                                            Method ownerM = t.getClass().getMethod("getOwner");
+                                            Object ownerObj = ownerM.invoke(t);
+                                            if (ownerObj != null && (ownerObj.toString().equalsIgnoreCase(player.getName()) || ownerObj.equals(player.getUniqueId()))) {
+                                                trapName = "Trap";
+                                                break;
+                                            }
+                                        } catch (Exception ignored) {}
+                                    }
+                                }
+                            } catch (Exception ignored) {}
+                        }
                     }
                 } catch (Exception ex) {
-                    getLogger().fine("AxoTrap verileri okunamadi: " + ex.getMessage());
+                    // Yansıma veya config okuma hatası yutulur
                 }
             }
 
-            // Satırları dinamik oluşturma (Trap alanındaysa gösterir, çıkınca gizler)
+            // İstediğin yazı stilleri, simgeler ve renk kodları korundu
             java.util.List<String> lineList = new java.util.ArrayList<>();
             lineList.add(ChatColor.GRAY + dateStr);
             lineList.add(ChatColor.WHITE + "");
-            lineList.add("✏️ ꜱᴇɴ: " + coloredNameAndTag);
-            lineList.add("💰 ᴘᴀʀᴀ: " + ChatColor.GREEN + moneyStr);
-            lineList.add("⚔ Öʟᴅüʀᴍᴇ: " + ChatColor.GREEN + kills);
-            lineList.add("💀 Öʟᴍᴇ: " + ChatColor.RED + deaths);
-            
-            if (hasActiveTrap) {
-                lineList.add(ChatColor.WHITE + " ");
-                lineList.add(ChatColor.WHITE + "⚑ ᴛʀᴀᴘ ᴀᴅı: " + ChatColor.BLUE + trapName);
-                lineList.add(ChatColor.WHITE + "❤ ᴛʀᴀᴘ ᴄᴀɴı: " + ChatColor.BLUE + trapHealth);
-                lineList.add(ChatColor.WHITE + "🆔 ᴛʀᴀᴘ ıᴅ: " + ChatColor.BLUE + trapId);
-                lineList.add(ChatColor.WHITE + "👑 ᴛʀᴀᴘ ꜱᴀʜɪʙɪ: " + ChatColor.BLUE + trapOwner);
-            }
-
+            lineList.add("§a✏️ ꜱᴇɴ: " + coloredNameAndTag);
+            lineList.add("§e💰 ᴘᴀʀᴀ: " + ChatColor.GREEN + moneyStr);
+            lineList.add("§c⚔ Öʟᴅüʀᴍᴇ: " + ChatColor.GREEN + kills);
+            lineList.add("§c💀 Öʟᴍᴇ: " + ChatColor.RED + deaths);
+            lineList.add(ChatColor.WHITE + " ");
+            lineList.add("§7-------Trap Bilgileri------");
+            lineList.add("§b⚑ Trap Adı: " + ChatColor.WHITE + trapName);
+            lineList.add("§b❤ ᴛʀᴀᴘ ᴄᴀɴı: " + ChatColor.WHITE + trapHealth);
+            lineList.add("§b🆔 ᴛʀᴀᴘ ıᴅ: " + ChatColor.WHITE + trapId);
+            lineList.add("§b👑 ᴛʀᴀᴘ ꜱᴀʜɪʙɪ: " + ChatColor.WHITE + trapOwner);
             lineList.add(ChatColor.WHITE + "  ");
-            lineList.add(ChatColor.WHITE + "🖥 ꜱᴜɴᴜᴄᴜ: " + ChatColor.GREEN + "trappvp");
-            lineList.add(ChatColor.WHITE + "🟢 Çᴇᴠʀɪᴍ ɪçɪ: " + ChatColor.BLUE + onlinePlayers);
+            lineList.add("§a🖥 ꜱᴜɴᴜᴄᴜ: " + ChatColor.GREEN + "trappvp");
+            lineList.add("§9👥 Çᴇᴠʀɪᴍ ɪçɪ: " + ChatColor.WHITE + onlinePlayers);
             lineList.add(ChatColor.WHITE + "   ");
-            lineList.add(ChatColor.BLUE + "ᴀxᴏᴄʀᴀꜰᴛ.ᴍᴄꜱʜ.ɪᴏ");
+            lineList.add("§gᴀxᴏᴄʀᴀꜰᴛ.ᴍᴄꜱʜ.ɪᴏ");
 
             String[] newLines = lineList.toArray(new String[0]);
 
